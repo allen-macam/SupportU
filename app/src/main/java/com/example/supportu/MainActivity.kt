@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
                                                 isLoggedIn = true
                                             }
                                     }
-                                    // Dashboard navigation will go here later.
+
                                 }
                                 .addOnFailureListener {
                                     Toast.makeText(
