@@ -1,4 +1,3 @@
-
 package com.example.supportu
 
 import android.os.Bundle
@@ -12,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.runtime.LaunchedEffect
 
 class MainActivity : ComponentActivity() {
 
@@ -30,6 +30,10 @@ class MainActivity : ComponentActivity() {
             var showFinancial by remember { mutableStateOf(false) }
             var showCareer by remember { mutableStateOf(false) }
             var showCommunity by remember { mutableStateOf(false) }
+            var showProfile by remember { mutableStateOf(false) }
+            var studentEmail by remember { mutableStateOf("") }
+            var studentMajor by remember { mutableStateOf("") }
+            var studentYear by remember { mutableStateOf("") }
 
             // Tabs: 0 Academic, 1 Career, 2 Home, 3 Financial, 4 Community
             fun goToTab(tab: Int) {
@@ -39,9 +43,85 @@ class MainActivity : ComponentActivity() {
                 showCommunity = tab == 4
             }
 
+            fun logOut() {
+                auth.signOut()
+                isLoggedIn = false
+                studentUsername = "Student"
+                studentEmail = ""
+                studentMajor = ""
+                studentYear = ""
+                showRegister = false
+                showAcademic = false
+                showFinancial = false
+                showCareer = false
+                showCommunity = false
+                showProfile = false
+            }
+
+            // Load the student's profile once logged in
+            // (also covers reopening the app while still signed in)
+            LaunchedEffect(isLoggedIn) {
+                val user = auth.currentUser
+                if (isLoggedIn && user != null) {
+                    studentEmail = user.email ?: ""
+
+                    db.collection("students")
+                        .document(user.uid)
+                        .get()
+                        .addOnSuccessListener { document ->
+                            studentUsername =
+                                document.getString("username")
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: "Student"
+                            studentMajor = document.getString("major") ?: ""
+                            studentYear = document.getString("year") ?: ""
+                        }
+                }
+            }
+
             MaterialTheme {
                 if (isLoggedIn) {
                     when {
+                        showProfile -> ProfileScreen(
+                            username = studentUsername,
+                            email = studentEmail,
+                            major = studentMajor,
+                            year = studentYear,
+                            onSave = { major, year ->
+                                val uid = auth.currentUser?.uid
+
+                                if (uid != null) {
+                                    db.collection("students")
+                                        .document(uid)
+                                        .update(
+                                            mapOf(
+                                                "major" to major,
+                                                "year" to year
+                                            )
+                                        )
+                                        .addOnSuccessListener {
+                                            studentMajor = major
+                                            studentYear = year
+
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Profile saved!",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        .addOnFailureListener { exception ->
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                "Unable to save: ${exception.message}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                }
+                            },
+                            onLogout = { logOut() },
+                            onBack = { showProfile = false }
+                        )
+
                         showAcademic -> AcademicScreen(
                             onBack = { showAcademic = false },
                             onNavigate = { goToTab(it) }
@@ -68,16 +148,7 @@ class MainActivity : ComponentActivity() {
                             onFinancialClick = { showFinancial = true },
                             onCareerClick = { showCareer = true },
                             onCommunityClick = { showCommunity = true },
-                            onLogout = {
-                                auth.signOut()
-                                isLoggedIn = false
-                                studentUsername = "Student"
-                                showRegister = false
-                                showAcademic = false
-                                showFinancial = false
-                                showCareer = false
-                                showCommunity = false
-                            }
+                            onProfileClick = { showProfile = true }
                         )
                     }
                 } else if (showRegister) {
