@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun LoginScreen(
     onRegisterClick: () -> Unit = {},
-    onLoginClick: (String, String) -> Unit = { _, _ -> }
+    onLoginClick: (String, String) -> Unit = { _, _ -> },
+    onTutorLoginClick: () -> Unit = {}
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -53,6 +54,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.weight(0.20f))
 
+            // Email field
             TextField(
                 value = email,
                 onValueChange = { email = it },
@@ -74,6 +76,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(30.dp))
 
+            // Password field
             TextField(
                 value = password,
                 onValueChange = { password = it },
@@ -94,6 +97,7 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // Error message
             if (errorMessage.isNotEmpty()) {
                 Text(
                     text = errorMessage,
@@ -103,6 +107,7 @@ fun LoginScreen(
                 )
             }
 
+            // Forgot password
             Text(
                 text = "Forgot your Password?",
                 color = Color.LightGray,
@@ -117,6 +122,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(40.dp))
 
+            // Student Login and Register buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -145,7 +151,10 @@ fun LoginScreen(
                     ),
                     shape = RoundedCornerShape(20.dp)
                 ) {
-                    Text("➤ Login", fontSize = 12.sp)
+                    Text(
+                        text = "➤ Login",
+                        fontSize = 12.sp
+                    )
                 }
 
                 Button(
@@ -156,8 +165,31 @@ fun LoginScreen(
                     ),
                     shape = RoundedCornerShape(6.dp)
                 ) {
-                    Text("✎ Register", fontSize = 12.sp)
+                    Text(
+                        text = "✎ Register",
+                        fontSize = 12.sp
+                    )
                 }
+            }
+
+            // Tutor Sign In button
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Button(
+                onClick = onTutorLoginClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = loginColor,
+                    contentColor = Color.Black
+                ),
+                shape = RoundedCornerShape(30.dp)
+            ) {
+                Text(
+                    text = "Tutor, sign in here",
+                    fontSize = 16.sp
+                )
             }
 
             Spacer(modifier = Modifier.weight(0.28f))

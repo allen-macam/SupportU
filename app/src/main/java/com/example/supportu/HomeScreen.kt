@@ -27,7 +27,12 @@ private val HomeMuted = Color(0xFFBEB8C8)
 @Composable
 fun HomeScreen(
     username: String = "Student",
-    onLogout: () -> Unit = {}
+    onLogout: () -> Unit = {},
+    onAcademicClick: () -> Unit = {},
+    onFinancialClick: () -> Unit = {},
+    onCareerClick: () -> Unit = {},
+    onCommunityClick: () -> Unit = {},
+    onProfileClick: () -> Unit = {}
 ) {
     var search by remember { mutableStateOf("") }
 
@@ -82,10 +87,10 @@ fun HomeScreen(
                         )
                     }
 
-                    IconButton(onClick = onLogout) {
+                    IconButton(onClick = onProfileClick) {
                         Icon(
                             Icons.Default.AccountCircle,
-                            contentDescription = "Sign out",
+                            contentDescription = "Profile",
                             tint = Color.White
                         )
                     }
@@ -153,42 +158,52 @@ fun HomeScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Box(Modifier.weight(1f)) {
                             SupportCard(
-                                "Academic Support",
-                                "Tutoring, advising, and study resources",
-                                Icons.Default.School,
-                                HomePurple
+                                title = "Academic Support",
+                                description = "Tutoring, advising, and study resources",
+                                icon = Icons.Default.School,
+                                accent = HomePurple,
+                                onClick = onAcademicClick
                             )
                         }
+
                         Box(Modifier.weight(1f)) {
                             SupportCard(
-                                "Financial Support",
-                                "Financial aid and scholarships",
-                                Icons.Default.AccountBalanceWallet,
-                                Color(0xFFE48CE5)
+                                title = "Financial Support",
+                                description = "Financial aid and scholarships",
+                                icon = Icons.Default.AccountBalanceWallet,
+                                accent = Color(0xFFE48CE5),
+                                onClick = onFinancialClick
                             )
                         }
                     }
 
                     Spacer(Modifier.height(12.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Box(Modifier.weight(1f)) {
                             SupportCard(
-                                "Career Development",
-                                "Internships, jobs, and workshops",
-                                Icons.Default.Work,
-                                Color(0xFF9CA9FF)
+                                title = "Career Development",
+                                description = "Internships, jobs, and workshops",
+                                icon = Icons.Default.Work,
+                                accent = Color(0xFF9CA9FF),
+                                onClick = onCareerClick
                             )
                         }
+
                         Box(Modifier.weight(1f)) {
                             SupportCard(
-                                "Community",
-                                "Find classmates and study partners",
-                                Icons.Default.Groups,
-                                Color(0xFF81E6B4)
+                                title = "Community",
+                                description = "Find classmates and study partners",
+                                icon = Icons.Default.Groups,
+                                accent = Color(0xFF81E6B4),
+                                onClick = onCommunityClick
                             )
                         }
                     }
@@ -301,13 +316,14 @@ private fun SupportCard(
     title: String,
     description: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: Color
+    accent: Color,
+    onClick: () -> Unit = {}
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .height(155.dp)
-            .clickable { },
+            .clickable { onClick() },
         colors = CardDefaults.cardColors(
             containerColor = HomeCard
         ),
@@ -355,7 +371,9 @@ private fun ResourceCard(
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -387,6 +405,7 @@ private fun HomeBottomBar() {
         Icons.Default.AccountBalanceWallet,
         Icons.Default.Groups
     )
+
     val labels = listOf(
         "Academic", "Career", "Home", "Financial", "Community"
     )
@@ -401,6 +420,9 @@ private fun HomeBottomBar() {
                 onClick = { selectedTab = index },
                 icon = {
                     Icon(icon, contentDescription = labels[index])
+                },
+                label = {
+                    Text(labels[index])
                 },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Color.White,
