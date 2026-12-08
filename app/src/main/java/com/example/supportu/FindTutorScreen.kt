@@ -405,20 +405,20 @@ fun FindTutorScreen(
                                     saving = true
 
                                     val request = hashMapOf<String, Any>(
+                                        "studentId" to uid,
                                         "tutorId" to match.tutor.id,
                                         "tutorName" to match.tutor.name,
                                         "course" to (course ?: subject?.name ?: "General"),
                                         "need" to (need ?: ""),
                                         "availability" to slots.joinToString(", "),
                                         "description" to description.trim(),
-                                        "status" to "Requested",
-                                        "createdAt" to System.currentTimeMillis()
+                                        "status" to "pending",
+                                        "createdAt" to FieldValue.serverTimestamp()
                                     )
 
                                     FirebaseFirestore.getInstance()
-                                        .collection("students")
-                                        .document(uid)
-                                        .update("tutorRequests", FieldValue.arrayUnion(request))
+                                        .collection("tutoringRequests")
+                                        .add(request)
                                         .addOnSuccessListener {
                                             requested = requested + match.tutor.id
                                             saving = false
