@@ -23,6 +23,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.DocumentSnapshot
 import androidx.compose.runtime.DisposableEffect
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 
 private val AcademicBackground = Color(0xFF0F0D13)
 private val AcademicCard = Color(0xFF292430)
@@ -82,6 +84,7 @@ fun AcademicScreen(
 
     var showFindTutor by remember { mutableStateOf(false) }
     var showStudyGroups by remember { mutableStateOf(false) }
+    var showStudyResources by remember { mutableStateOf(false) }
     var tutorDescription by remember { mutableStateOf("") }
 
     if (showFindTutor) {
@@ -96,6 +99,14 @@ fun AcademicScreen(
     if (showStudyGroups) {
         StudyGroupsScreen(
             onBack = { showStudyGroups = false },
+            onNavigate = onNavigate
+        )
+        return
+    }
+
+    if (showStudyResources) {
+        StudyResourcesScreen(
+            onBack = { showStudyResources = false },
             onNavigate = onNavigate
         )
         return
@@ -268,7 +279,10 @@ fun AcademicScreen(
                                 "Study Resources",
                                 "Guides and materials for your courses",
                                 Icons.Default.MenuBook,
-                                Color(0xFF9CA9FF)
+                                Color(0xFF9CA9FF),
+                                onClick = {
+                                    showStudyResources = true
+                                }
                             )
                         }
                     }
@@ -381,8 +395,10 @@ fun AcademicScreen(
 
                         else -> {
                             tutoringRequests.forEach { document ->
-                                TutoringRequestCard(document)
-                                Spacer(Modifier.height(12.dp))
+                                androidx.compose.runtime.key(document.id) {
+                                    TutoringRequestCard(document)
+                                    Spacer(Modifier.height(12.dp))
+                                }
                             }
                         }
                     }
@@ -515,6 +531,16 @@ fun AcademicBottomBar(onNavigate: (Int) -> Unit) {
 private fun TutoringRequestCard(
     document: DocumentSnapshot
 ) {
+    val context = LocalContext.current
+
+    var showCancelDialog by remember(document.id) {
+        mutableStateOf(false)
+    }
+
+    var isCancelling by remember(document.id) {
+        mutableStateOf(false)
+    }
+
     val tutorName = document.getString("tutorName")
         ?: "Unassigned Tutor"
 
@@ -525,6 +551,74 @@ private fun TutoringRequestCard(
     val need = document.getString("need") ?: ""
     val availability = document.getString("availability") ?: ""
     val status = document.getString("status") ?: "pending"
+
+    if (showCancelDialog && status == "pending") {
+        AlertDialog(
+            onDismissRequest = {
+                showCancelDialog = false
+            },
+            containerColor = AcademicCard,
+            title = {
+                Text(
+                    "Cancel tutoring request?",
+                    color = Color.White
+                )
+            },
+            text = {
+                Text(
+                    "Are you sure you want to cancel this request?",
+                    color = AcademicMuted
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCancelDialog = false
+                        isCancelling = true
+
+                        document.reference
+                            .update("status", "cancelled")
+                            .addOnSuccessListener {
+                                isCancelling = false
+
+                                Toast.makeText(
+                                    context,
+                                    "Request cancelled",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            .addOnFailureListener { error ->
+                                isCancelling = false
+
+                                Toast.makeText(
+                                    context,
+                                    error.message ?: "Cancellation failed",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                    }
+                ) {
+                    Text(
+                        "Yes, Cancel",
+                        color = Color(0xFFFF8A80)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showCancelDialog = false
+                    }
+                ) {
+                    Text(
+                        "Keep Request",
+                        color = AcademicPurple
+                    )
+                }
+            }
+        )
+    }
+
 
     val date = document.getTimestamp("createdAt")
         ?.toDate()?.let {
@@ -700,6 +794,34 @@ private fun TutoringRequestCard(
                     fontSize = 12.sp
                 )
             }
+
+
+            if (status == "pending") {
+                OutlinedButton(
+                    onClick = {
+                        showCancelDialog = true
+                    },
+                    enabled = !isCancelling,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        Color(0xFFFF8A80)
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFFFF8A80)
+                    )
+                ) {
+                    Text(
+                        if (isCancelling) {
+                            "Cancelling..."
+                        } else {
+                            "Cancel Request"
+                        }
+                    )
+                }
+            }
+
         }
     }
 }
