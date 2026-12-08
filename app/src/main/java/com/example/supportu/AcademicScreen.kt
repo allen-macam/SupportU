@@ -1,39 +1,181 @@
 package com.example.supportu
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 
 private val AcademicBackground = Color(0xFF0F0D13)
 private val AcademicCard = Color(0xFF292430)
 private val AcademicPurple = Color(0xFFB784ED)
 private val AcademicMuted = Color(0xFFBEB8C8)
 
+private enum class AcademicPage { Main, FindTutor, StudyGroups }
+
+/**
+ * Academic pillar. Shows the main screen and switches between its sub-screens
+ * (Find a Tutor, Study Groups) without needing extra flags in MainActivity.
+ */
 @Composable
 fun AcademicScreen(
     onBack: () -> Unit = {},
     onNavigate: (Int) -> Unit = {}
 ) {
+    var page by rememberSaveable { mutableStateOf(AcademicPage.Main) }
+    var pendingDescription by rememberSaveable { mutableStateOf("") }
+    var requests by remember { mutableStateOf(listOf<TutorRequest>()) }
+
+    // Refresh "My Tutoring Sessions" each time we land on the main page
+    LaunchedEffect(page) {
+        if (page == AcademicPage.Main) {
+            val uid = FirebaseAuth.getInstance().currentUser?.uid
+
+            if (uid != null) {
+                FirebaseFirestore.getInstance()
+                    .collection("students")
+                    .document(uid)
+                    .get()
+                    .addOnSuccessListener { doc ->
+                        requests = parseRequests(doc.get("tutorRequests"))
+                    }
+            }
+        }
+    }
+
+    val context = LocalContext.current
+
+    // Removes one saved tutor request from the student's Firestore document
+    fun cancelRequest(session: TutorRequest) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        val ref = FirebaseFirestore.getInstance().collection("students").document(uid)
+
+        ref.get()
+            .addOnSuccessListener { doc ->
+                val saved = doc.get("tutorRequests") as? List<*>
+                    ?: return@addOnSuccessListener
+                val remaining = saved.filterNot { matchesRequest(it, session) }
+
+                ref.update("tutorRequests", remaining)
+                    .addOnSuccessListener {
+                        requests = requests.filterNot { it == session }
+                    }
+                    .addOnFailureListener { exception ->
+                        Toast.makeText(
+                            context,
+                            "Unable to cancel request: ${exception.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+            }
+            .addOnFailureListener { exception ->
+                Toast.makeText(
+                    context,
+                    "Unable to cancel request: ${exception.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+    }
+
+    when (page) {
+        AcademicPage.Main -> AcademicHome(
+            requests = requests,
+            onCancelRequest = { cancelRequest(it) },
+            onBack = onBack,
+            onNavigate = onNavigate,
+            onFindTutor = { text ->
+                pendingDescription = text
+                page = AcademicPage.FindTutor
+            },
+            onStudyGroups = { page = AcademicPage.StudyGroups }
+        )
+
+        AcademicPage.FindTutor -> FindTutorScreen(
+            initialDescription = pendingDescription,
+            onBack = { page = AcademicPage.Main },
+            onNavigate = onNavigate
+        )
+
+        AcademicPage.StudyGroups -> StudyGroupsScreen(
+            onBack = { page = AcademicPage.Main },
+            onNavigate = onNavigate
+        )
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun parseRequests(raw: Any?): List<TutorRequest> {
+    val items = raw as? List<*> ?: return emptyList()
+
+    return items.mapNotNull { item ->
+        val map = item as? Map<String, Any?> ?: return@mapNotNull null
+
+        TutorRequest(
+            tutorId = map["tutorId"] as? String ?: "",
+            createdAt = (map["createdAt"] as? Number)?.toLong() ?: 0L,
+            tutorName = map["tutorName"] as? String ?: "Tutor",
+            course = map["course"] as? String ?: "",
+            need = map["need"] as? String ?: "",
+            availability = map["availability"] as? String ?: "",
+            status = map["status"] as? String ?: "Requested"
+        )
+    }.reversed() // newest first
+}
+
+/** True if this saved Firestore entry is the same request as [session]. */
+@Suppress("UNCHECKED_CAST")
+private fun matchesRequest(item: Any?, session: TutorRequest): Boolean {
+    val map = item as? Map<String, Any?> ?: return false
+
+    return (map["createdAt"] as? Number)?.toLong() == session.createdAt &&
+            map["tutorId"] == session.tutorId
+}
+
+@Composable
+private fun AcademicHome(
+    requests: List<TutorRequest>,
+    onCancelRequest: (TutorRequest) -> Unit,
+    onBack: () -> Unit,
+    onNavigate: (Int) -> Unit,
+    onFindTutor: (String) -> Unit,
+    onStudyGroups: () -> Unit
+) {
     var request by remember { mutableStateOf("") }
+    var toCancel by remember { mutableStateOf<TutorRequest?>(null) }
 
     // Phone back button / gesture returns to the home screen
     BackHandler(onBack = onBack)
+
+    fun submitRequest() {
+        if (request.isNotBlank()) {
+            onFindTutor(request.trim())
+        }
+    }
 
     Scaffold(
         containerColor = AcademicBackground,
@@ -117,7 +259,7 @@ fun AcademicScreen(
                 }
             }
 
-            // Request box (future tutor-matching entry point)
+            // Request box: starts the Find a Tutor flow with what the student typed
             item {
                 TextField(
                     value = request,
@@ -132,13 +274,15 @@ fun AcademicScreen(
                         Icon(Icons.Default.Search, null)
                     },
                     trailingIcon = {
-                        IconButton(onClick = {}) {
+                        IconButton(onClick = { submitRequest() }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = "Submit"
                             )
                         }
                     },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submitRequest() }),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = RoundedCornerShape(25.dp),
@@ -176,14 +320,15 @@ fun AcademicScreen(
                                 "Find a Tutor",
                                 "Get matched with a tutor for your class",
                                 Icons.Default.PersonSearch,
-                                AcademicPurple
+                                AcademicPurple,
+                                onClick = { onFindTutor("") }
                             )
                         }
                         Box(Modifier.weight(1f)) {
                             AcademicTile(
                                 "Study Resources",
                                 "Guides and materials for your courses",
-                                Icons.Default.MenuBook,
+                                Icons.AutoMirrored.Filled.MenuBook,
                                 Color(0xFF9CA9FF)
                             )
                         }
@@ -205,7 +350,8 @@ fun AcademicScreen(
                                 "Study Groups",
                                 "Find classmates to study with",
                                 Icons.Default.Groups,
-                                Color(0xFF81E6B4)
+                                Color(0xFF81E6B4),
+                                onClick = onStudyGroups
                             )
                         }
                     }
@@ -228,16 +374,45 @@ fun AcademicScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item { AcademicResourceCard("Tutoring", Icons.Default.Groups) }
-                        item { AcademicResourceCard("Library", Icons.Default.MenuBook) }
+                        item { AcademicResourceCard("Library", Icons.AutoMirrored.Filled.MenuBook) }
                         item { AcademicResourceCard("Advising", Icons.Default.AccountBalance) }
                         item { AcademicResourceCard("Workshops", Icons.Default.Event) }
                     }
                 }
             }
 
-            // Placeholder for upcoming sessions
+            // Tutoring sessions the student has requested
             item {
                 Column {
+                    // Confirmation before a request is removed
+                    toCancel?.let { session ->
+                        AlertDialog(
+                            onDismissRequest = { toCancel = null },
+                            containerColor = AcademicCard,
+                            titleContentColor = Color.White,
+                            textContentColor = AcademicMuted,
+                            title = { Text("Cancel this request?") },
+                            text = {
+                                Text("Your session request with ${session.tutorName} will be removed.")
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        onCancelRequest(session)
+                                        toCancel = null
+                                    }
+                                ) {
+                                    Text("Cancel request", color = Color(0xFFE57373))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { toCancel = null }) {
+                                    Text("Keep it", color = AcademicPurple)
+                                }
+                            }
+                        )
+                    }
+
                     Text(
                         "My Tutoring Sessions",
                         color = Color.White,
@@ -247,41 +422,119 @@ fun AcademicScreen(
 
                     Spacer(Modifier.height(12.dp))
 
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = AcademicCard
-                        ),
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    if (requests.isEmpty()) {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = AcademicCard
+                            ),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                Icons.Default.Event,
-                                contentDescription = null,
-                                tint = AcademicPurple,
-                                modifier = Modifier.size(36.dp)
-                            )
-
-                            Spacer(Modifier.width(16.dp))
-
-                            Column {
-                                Text(
-                                    "No sessions yet",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
+                            Row(
+                                modifier = Modifier.padding(18.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Event,
+                                    contentDescription = null,
+                                    tint = AcademicPurple,
+                                    modifier = Modifier.size(36.dp)
                                 )
-                                Text(
-                                    "Describe what you need help with to get matched with a tutor.",
-                                    color = AcademicMuted,
-                                    fontSize = 12.sp
-                                )
+
+                                Spacer(Modifier.width(16.dp))
+
+                                Column {
+                                    Text(
+                                        "No sessions yet",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Describe what you need help with to get matched with a tutor.",
+                                        color = AcademicMuted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            requests.take(5).forEach { session ->
+                                Column {
+                                    SessionCard(session)
+
+                                    if (session.status == "Requested") {
+                                        TextButton(
+                                            onClick = { toCancel = session },
+                                            modifier = Modifier.align(Alignment.End)
+                                        ) {
+                                            Text(
+                                                "Cancel request",
+                                                color = Color(0xFFE57373),
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionCard(session: TutorRequest) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = AcademicCard),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.Event,
+                contentDescription = null,
+                tint = AcademicPurple,
+                modifier = Modifier.size(32.dp)
+            )
+
+            Spacer(Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Session with ${session.tutorName}",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    listOf(session.course, session.need)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • "),
+                    color = AcademicMuted,
+                    fontSize = 12.sp
+                )
+                if (session.availability.isNotBlank()) {
+                    Text(
+                        "Free: ${session.availability}",
+                        color = AcademicMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFF70538E))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(session.status, color = Color.White, fontSize = 11.sp)
             }
         }
     }
@@ -369,7 +622,7 @@ private fun AcademicResourceCard(
 }
 
 @Composable
-private fun AcademicBottomBar(onNavigate: (Int) -> Unit) {
+internal fun AcademicBottomBar(onNavigate: (Int) -> Unit) {
     val icons = listOf(
         Icons.Default.School,
         Icons.Default.Work,
