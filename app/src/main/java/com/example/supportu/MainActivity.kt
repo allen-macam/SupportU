@@ -18,6 +18,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Lets debug builds use Gemini through Firebase App Check (does nothing in release builds)
+        installDebugAppCheck(this)
+
         val auth = FirebaseAuth.getInstance()
         val db = FirebaseFirestore.getInstance()
 

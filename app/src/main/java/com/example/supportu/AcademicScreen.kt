@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -24,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -36,12 +39,8 @@ private val AcademicCard = Color(0xFF292430)
 private val AcademicPurple = Color(0xFFB784ED)
 private val AcademicMuted = Color(0xFFBEB8C8)
 
-private enum class AcademicPage { Main, FindTutor, StudyGroups }
+private enum class AcademicPage { Main, FindTutor, StudyGroups, StudyGuide, ResponsibleAi }
 
-/**
- * Academic pillar. Shows the main screen and switches between its sub-screens
- * (Find a Tutor, Study Groups) without needing extra flags in MainActivity.
- */
 @Composable
 fun AcademicScreen(
     onBack: () -> Unit = {},
@@ -112,7 +111,9 @@ fun AcademicScreen(
                 pendingDescription = text
                 page = AcademicPage.FindTutor
             },
-            onStudyGroups = { page = AcademicPage.StudyGroups }
+            onStudyGroups = { page = AcademicPage.StudyGroups },
+            onStudyGuide = { page = AcademicPage.StudyGuide },
+            onResponsibleAi = { page = AcademicPage.ResponsibleAi }
         )
 
         AcademicPage.FindTutor -> FindTutorScreen(
@@ -122,6 +123,16 @@ fun AcademicScreen(
         )
 
         AcademicPage.StudyGroups -> StudyGroupsScreen(
+            onBack = { page = AcademicPage.Main },
+            onNavigate = onNavigate
+        )
+
+        AcademicPage.StudyGuide -> StudyGuideScreen(
+            onBack = { page = AcademicPage.Main },
+            onNavigate = onNavigate
+        )
+
+        AcademicPage.ResponsibleAi -> ResponsibleAiScreen(
             onBack = { page = AcademicPage.Main },
             onNavigate = onNavigate
         )
@@ -147,7 +158,6 @@ private fun parseRequests(raw: Any?): List<TutorRequest> {
     }.reversed() // newest first
 }
 
-/** True if this saved Firestore entry is the same request as [session]. */
 @Suppress("UNCHECKED_CAST")
 private fun matchesRequest(item: Any?, session: TutorRequest): Boolean {
     val map = item as? Map<String, Any?> ?: return false
@@ -163,10 +173,15 @@ private fun AcademicHome(
     onBack: () -> Unit,
     onNavigate: (Int) -> Unit,
     onFindTutor: (String) -> Unit,
-    onStudyGroups: () -> Unit
+    onStudyGroups: () -> Unit,
+    onStudyGuide: () -> Unit,
+    onResponsibleAi: () -> Unit
 ) {
     var request by remember { mutableStateOf("") }
     var toCancel by remember { mutableStateOf<TutorRequest?>(null) }
+    var openResource by remember { mutableStateOf<CampusResource?>(null) }
+    val uriHandler = LocalUriHandler.current
+    val hits = remember(request) { searchAcademic(request) }
 
     // Phone back button / gesture returns to the home screen
     BackHandler(onBack = onBack)
@@ -266,7 +281,7 @@ private fun AcademicHome(
                     onValueChange = { request = it },
                     placeholder = {
                         Text(
-                            "Describe what you need help with",
+                            "Search what you need help with",
                             fontSize = 13.sp
                         )
                     },
@@ -295,6 +310,26 @@ private fun AcademicHome(
                         unfocusedIndicatorColor = Color.Transparent
                     )
                 )
+            }
+
+            // Live results for whatever is typed in the search box
+            if (request.isNotBlank()) {
+                item {
+                    SearchResults(
+                        query = request.trim(),
+                        hits = hits,
+                        onHit = { action ->
+                            when (action) {
+                                is SearchAction.StudyGuide -> onStudyGuide()
+                                is SearchAction.ResponsibleAi -> onResponsibleAi()
+                                is SearchAction.StudyGroups -> onStudyGroups()
+                                is SearchAction.FindTutor -> onFindTutor(action.description)
+                                is SearchAction.Resource -> openResource = action.resource
+                            }
+                        },
+                        onAskForTutor = { submitRequest() }
+                    )
+                }
             }
 
             // Main academic tiles
@@ -326,10 +361,11 @@ private fun AcademicHome(
                         }
                         Box(Modifier.weight(1f)) {
                             AcademicTile(
-                                "Study Resources",
-                                "Guides and materials for your courses",
+                                "Study Guide",
+                                "AI-made study guides for your courses",
                                 Icons.AutoMirrored.Filled.MenuBook,
-                                Color(0xFF9CA9FF)
+                                Color(0xFF9CA9FF),
+                                onClick = onStudyGuide
                             )
                         }
                     }
@@ -342,7 +378,8 @@ private fun AcademicHome(
                                 "Responsible AI Use",
                                 "Use AI for coursework the right way",
                                 Icons.Default.AutoAwesome,
-                                Color(0xFFE48CE5)
+                                Color(0xFFE48CE5),
+                                onClick = onResponsibleAi
                             )
                         }
                         Box(Modifier.weight(1f)) {
@@ -361,6 +398,52 @@ private fun AcademicHome(
             // Campus resources row
             item {
                 Column {
+                    openResource?.let { resource ->
+                        AlertDialog(
+                            onDismissRequest = { openResource = null },
+                            containerColor = AcademicCard,
+                            titleContentColor = Color.White,
+                            textContentColor = AcademicMuted,
+                            title = { Text(resource.title) },
+                            text = {
+                                Column(
+                                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(resource.summary, color = Color.White, fontSize = 14.sp)
+
+                                    resource.details.forEach { detail ->
+                                        Column {
+                                            Text(
+                                                detail.label,
+                                                color = AcademicPurple,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(detail.value, color = AcademicMuted, fontSize = 13.sp)
+                                        }
+                                    }
+
+                                    Text(
+                                        "Hours and details can change. Check the official page before you go.",
+                                        color = AcademicMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { uriHandler.openUri(resource.linkUrl) }) {
+                                    Text(resource.linkLabel, color = AcademicPurple)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { openResource = null }) {
+                                    Text("Close", color = AcademicMuted)
+                                }
+                            }
+                        )
+                    }
+
                     Text(
                         "CSUN Resources",
                         color = Color.White,
@@ -373,10 +456,15 @@ private fun AcademicHome(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        item { AcademicResourceCard("Tutoring", Icons.Default.Groups) }
-                        item { AcademicResourceCard("Library", Icons.AutoMirrored.Filled.MenuBook) }
-                        item { AcademicResourceCard("Advising", Icons.Default.AccountBalance) }
-                        item { AcademicResourceCard("Workshops", Icons.Default.Event) }
+                        CampusResources.forEach { resource ->
+                            item {
+                                AcademicResourceCard(
+                                    resource.title,
+                                    resourceIcon(resource.title),
+                                    onClick = { openResource = resource }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -585,15 +673,80 @@ private fun AcademicTile(
 }
 
 @Composable
+private fun SearchResults(
+    query: String,
+    hits: List<SearchHit>,
+    onHit: (SearchAction) -> Unit,
+    onAskForTutor: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = AcademicCard),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            hits.forEach { hit ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onHit(hit.action) }
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                ) {
+                    Text(hit.kind, color = AcademicPurple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(hit.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(hit.subtitle, color = AcademicMuted, fontSize = 12.sp, maxLines = 2)
+                }
+            }
+
+            if (hits.isEmpty()) {
+                Text(
+                    "Nothing matched \"$query\".",
+                    color = AcademicMuted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                )
+            }
+
+            // Always offer the tutor flow, which is what this box did before
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onAskForTutor() }
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.PersonSearch, null, tint = AcademicPurple, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "Find a tutor for \"$query\"",
+                    color = AcademicPurple,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+private fun resourceIcon(title: String): ImageVector = when (title) {
+    "Tutoring" -> Icons.Default.Groups
+    "Library" -> Icons.AutoMirrored.Filled.MenuBook
+    "Advising" -> Icons.Default.AccountBalance
+    else -> Icons.Default.Event
+}
+
+@Composable
 private fun AcademicResourceCard(
     title: String,
-    icon: ImageVector
+    icon: ImageVector,
+    onClick: () -> Unit = {}
 ) {
     Card(
         modifier = Modifier
             .width(100.dp)
             .height(100.dp)
-            .clickable { },
+            .clickable { onClick() },
         colors = CardDefaults.cardColors(
             containerColor = AcademicCard
         ),
